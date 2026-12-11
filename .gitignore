@@ -33,3 +33,11 @@ dist-ssr
 supabase/.temp/
 
 .env*
+
+# ARCA local certs (never commit keys)
+certs/
+*.key
+*.csr
+*.crt
+*.pem
+
