@@ -31,7 +31,9 @@ Deno.serve(async (req) => {
       .from("tenants")
       .select("id")
       .eq("user_id", userData.user.id)
-      .single();
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
     if (!tenant) return json({ error: "no_tenant" }, 400);
 
     await supabase

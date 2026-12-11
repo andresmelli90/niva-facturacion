@@ -8,6 +8,7 @@ export type Database = {
           id: string
           user_id: string
           business_name: string
+          slug: string
           afip_environment: 'dev' | 'prod'
           subscription_plan: string
           subscription_status: string
@@ -17,6 +18,7 @@ export type Database = {
           id?: string
           user_id: string
           business_name: string
+          slug: string
           afip_environment?: 'dev' | 'prod'
           subscription_plan?: string
           subscription_status?: string

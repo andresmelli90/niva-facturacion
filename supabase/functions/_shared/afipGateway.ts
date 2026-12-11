@@ -17,6 +17,8 @@ export type CreateVoucherInput = {
   iva: number;
   total: number;
   ivaDetails: Array<{ Id: number; BaseImp: number; Importe: number }>;
+  /** Condición IVA del receptor (ARCA). CF=5, Monotributo=6, RI=1, etc. */
+  condicionIvaReceptorId?: number;
   related?: { tipo: number; ptoVta: number; nro: number } | null;
   certPem?: string | null;
   keyPem?: string | null;
@@ -34,6 +36,31 @@ export type CreateVoucherResult = {
 };
 
 const SANDBOX_CUIT = "20409378472";
+
+function receptorIvaFromDoc(docType: number, fallback?: number) {
+  if (fallback) return fallback;
+  // 99 Consumidor Final → 5
+  if (docType === 99) return 5;
+  return 5;
+}
+
+function pickDetResponse(emitJson: Record<string, unknown>) {
+  const root = emitJson as Record<string, any>;
+  const candidates = [
+    root?.data?.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse,
+    root?.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse,
+    root?.data?.FeDetResp?.FECAEDetResponse,
+    root?.data?.FeDetResp?.[0],
+    root?.FeDetResp?.[0],
+    root?.result?.FeDetResp?.[0],
+    root?.data?.FeCAESolicitarResult?.FeDetResp?.FECAEDetResponse,
+  ];
+  for (const c of candidates) {
+    if (c == null) continue;
+    return Array.isArray(c) ? c[0] : c;
+  }
+  return null;
+}
 
 export function createAfipGateway() {
   const token = Deno.env.get("AFIP_SDK_ACCESS_TOKEN") ?? "";
@@ -59,7 +86,9 @@ export function createAfipGateway() {
     }
 
     const today = new Date();
-    const cbteFch = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, "0")}${String(today.getDate()).padStart(2, "0")}`;
+    const cbteFch = Number(
+      `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, "0")}${String(today.getDate()).padStart(2, "0")}`,
+    );
 
     // 1) Auth TA
     const authBody: Record<string, unknown> = {
@@ -67,7 +96,7 @@ export function createAfipGateway() {
       tax_id: taxId,
       wsid: "wsfe",
     };
-    if (input.certPem && input.keyPem) {
+    if (input.useSdkSandbox === false && input.certPem && input.keyPem) {
       authBody.cert = input.certPem;
       authBody.key = input.keyPem;
     }
@@ -97,7 +126,7 @@ export function createAfipGateway() {
         environment: input.environment === "prod" ? "prod" : "dev",
         method: "FECompUltimoAutorizado",
         params: {
-          Auth: { Token: auth.token, Sign: auth.sign, Cuit: Number(taxId) },
+          Auth: { Token: auth.token, Sign: auth.sign, Cuit: taxId },
           PtoVta: input.puntoVenta,
           CbteTipo: input.voucherType,
         },
@@ -107,8 +136,10 @@ export function createAfipGateway() {
 
     let nextNumber = 1;
     if (lastRes.ok) {
-      const lastJson = await lastRes.json();
+      const lastJson = await lastRes.json() as Record<string, any>;
       const last =
+        lastJson?.data?.FECompUltimoAutorizadoResult?.CbteNro ??
+        lastJson?.FECompUltimoAutorizadoResult?.CbteNro ??
         lastJson?.data?.CbteNro ??
         lastJson?.CbteNro ??
         lastJson?.result?.CbteNro ??
@@ -133,20 +164,23 @@ export function createAfipGateway() {
       ImpTrib: 0,
       MonId: "PES",
       MonCotiz: 1,
+      CondicionIVAReceptorId: receptorIvaFromDoc(input.docType, input.condicionIvaReceptorId),
     };
 
     if (input.iva > 0 && input.ivaDetails.length) {
-      feDetReq.Iva = input.ivaDetails;
+      feDetReq.Iva = { AlicIva: input.ivaDetails };
     }
 
     if (input.related) {
-      feDetReq.CbtesAsoc = [
-        {
-          Tipo: input.related.tipo,
-          PtoVta: input.related.ptoVta,
-          Nro: input.related.nro,
-        },
-      ];
+      feDetReq.CbtesAsoc = {
+        CbteAsoc: [
+          {
+            Tipo: input.related.tipo,
+            PtoVta: input.related.ptoVta,
+            Nro: input.related.nro,
+          },
+        ],
+      };
     }
 
     const emitRes = await fetch(`${base}/v1/afip/requests`, {
@@ -160,32 +194,26 @@ export function createAfipGateway() {
         method: "FECAESolicitar",
         wsid: "wsfe",
         params: {
-          Auth: { Token: auth.token, Sign: auth.sign, Cuit: Number(taxId) },
+          Auth: { Token: auth.token, Sign: auth.sign, Cuit: taxId },
           FeCAEReq: {
             FeCabReq: {
               CantReg: 1,
               PtoVta: input.puntoVenta,
               CbteTipo: input.voucherType,
             },
-            FeDetReq: [feDetReq],
+            // Formato SOAP/JSON de Afip SDK (no array plano)
+            FeDetReq: { FECAEDetRequest: feDetReq },
           },
         },
       }),
     });
 
-    const emitJson = await emitRes.json();
+    const emitJson = await emitRes.json() as Record<string, unknown>;
     if (!emitRes.ok) {
       throw new Error(`afip_emit_failed: ${emitRes.status} ${JSON.stringify(emitJson)}`);
     }
 
-    const det =
-      emitJson?.data?.FeDetResp?.[0] ??
-      emitJson?.FeDetResp?.[0] ??
-      emitJson?.result?.FeDetResp?.[0] ??
-      emitJson?.data?.FeCAESolicitarResult?.FeDetResp?.FECAEDetResponse ??
-      null;
-
-    const detObj = Array.isArray(det) ? det[0] : det;
+    const detObj = pickDetResponse(emitJson);
     const cae = String(detObj?.CAE ?? detObj?.Cae ?? "");
     const caeDue = String(detObj?.CAEFchVto ?? detObj?.CaeFchVto ?? "");
     const result = String(detObj?.Resultado ?? "");
@@ -194,7 +222,6 @@ export function createAfipGateway() {
       throw new Error(`afip_rejected: ${JSON.stringify(detObj ?? emitJson)}`);
     }
 
-    // Fecha CAE suele venir AAAAMMDD
     let caeDueIso = caeDue;
     if (/^\d{8}$/.test(caeDue)) {
       caeDueIso = `${caeDue.slice(0, 4)}-${caeDue.slice(4, 6)}-${caeDue.slice(6, 8)}`;
@@ -203,7 +230,7 @@ export function createAfipGateway() {
     return {
       cae,
       caeDue: caeDueIso,
-      voucherNumber: nextNumber,
+      voucherNumber: Number(detObj?.CbteDesde ?? nextNumber),
       raw: emitJson,
       pdfBase64: null,
       qrData: null,

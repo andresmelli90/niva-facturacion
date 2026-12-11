@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IVA_CONDITIONS } from '../lib/afip/types'
 import { useTenant } from '../hooks/useTenant'
+import { ensureOwnedTenant } from '../lib/tenantBootstrap'
 import { supabase } from '../lib/supabase'
 import { btnPrimary, fieldInput, fieldLabel, panel } from '../lib/ui'
 
@@ -23,16 +24,10 @@ export function OnboardingPage() {
     setBusy(true)
     setError(null)
     try {
-      let tenantId = tenant?.id
-      if (!tenantId) {
-        const { data, error: tErr } = await supabase
-          .from('tenants')
-          .insert({ user_id: userId, business_name: legalName.trim() || 'Mi negocio' })
-          .select()
-          .single()
-        if (tErr) throw tErr
-        tenantId = data.id
-      }
+      const owned =
+        tenant ??
+        (await ensureOwnedTenant(userId, legalName.trim() || 'Mi negocio'))
+      const tenantId = owned.id
 
       const cleanCuit = cuit.replace(/\D/g, '')
       const { error: eErr } = await supabase.from('emitters').upsert(
@@ -40,7 +35,7 @@ export function OnboardingPage() {
           tenant_id: tenantId,
           cuit: cleanCuit,
           legal_name: legalName.trim(),
-          trade_name: tenant?.business_name ?? legalName.trim(),
+          trade_name: owned.business_name ?? legalName.trim(),
           iva_condition: ivaCondition,
           address: address.trim() || null,
           punto_venta: Number(puntoVenta) || 1,
@@ -69,7 +64,8 @@ export function OnboardingPage() {
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-brand">Onboarding</p>
         <h1 className="mt-1 font-display text-2xl font-bold tracking-tight">Datos del emisor</h1>
         <p className="mt-1 text-sm text-muted">
-          Necesarios para emitir ante ARCA. En homologación podés usar el sandbox de Afip SDK.
+          Necesarios para emitir ante ARCA. Usamos el mismo comercio Niva que Turnos
+          {tenant?.business_name ? ` (${tenant.business_name})` : ''}.
         </p>
       </div>
 

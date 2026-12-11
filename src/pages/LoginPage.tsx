@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { APP_NAME, APP_TAGLINE } from '../lib/brand'
+import { useTenant } from '../hooks/useTenant'
+import { ensureOwnedTenant } from '../lib/tenantBootstrap'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import { btnGhost, btnPrimary, fieldInput, fieldLabel, panel } from '../lib/ui'
 import { PoweredByNiva } from '../components/PoweredByNiva'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const { loading, userId, refresh } = useTenant()
   const [params] = useSearchParams()
   const [mode, setMode] = useState<'login' | 'register'>(
     params.get('mode') === 'register' ? 'register' : 'login',
@@ -19,11 +22,12 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
 
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      if (data.user) navigate('/app', { replace: true })
-    })
-  }, [navigate])
+  if (loading) {
+    return (
+      <div className="grid min-h-dvh place-items-center bg-paper text-sm text-muted">Cargando…</div>
+    )
+  }
+  if (userId) return <Navigate to="/app" replace />
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -37,18 +41,15 @@ export function LoginPage() {
       if (mode === 'login') {
         const { error: err } = await supabase.auth.signInWithPassword({ email, password })
         if (err) throw err
+        await refresh()
         navigate('/app')
         return
       }
       const { data, error: err } = await supabase.auth.signUp({ email, password })
       if (err) throw err
       if (data.user) {
-        const name = businessName.trim() || 'Mi negocio'
-        const { error: tErr } = await supabase.from('tenants').insert({
-          user_id: data.user.id,
-          business_name: name,
-        })
-        if (tErr && tErr.code !== '23505') throw tErr
+        await ensureOwnedTenant(data.user.id, businessName.trim() || 'Mi negocio')
+        await refresh()
         navigate('/app/onboarding')
         return
       }
@@ -71,6 +72,9 @@ export function LoginPage() {
           <h1 className="mt-4 text-xl font-semibold">
             {mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}
           </h1>
+          <p className="mt-1 text-xs text-muted">
+            Misma cuenta Niva que Turnos: un comercio compartido en la suite.
+          </p>
         </div>
 
         <div className="grid grid-cols-2 rounded-xl border border-line bg-paper p-1 text-xs font-medium">

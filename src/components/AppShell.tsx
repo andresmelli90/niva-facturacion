@@ -20,13 +20,8 @@ export function AppShell() {
     navigate('/login')
   }
 
-  if (loading) {
-    return (
-      <div className="grid min-h-dvh place-items-center bg-paper text-muted text-sm">
-        Cargando…
-      </div>
-    )
-  }
+  // RequireAuth ya espera loading; no re-mostrar loader acá para evitar doble flash.
+  if (loading) return null
 
   return (
     <div className="flex min-h-dvh flex-col bg-paper text-ink">

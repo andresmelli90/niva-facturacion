@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { creditNoteCodeFor, formatVoucherNumber, isFacturaVoucher } from '../lib/afip/creditNote'
 import {
   allowedVouchersForEmitter,
   computeInvoiceTotals,
@@ -9,6 +10,7 @@ import {
   IVA_RATES,
   type IvaConditionId,
   type InvoiceItemInput,
+  voucherByCode,
 } from '../lib/afip/types'
 import { useTenant } from '../hooks/useTenant'
 import { supabase } from '../lib/supabase'
@@ -16,20 +18,24 @@ import { btnGhost, btnPrimary, fieldInput, fieldLabel, panel } from '../lib/ui'
 import type { Database } from '../lib/database.types'
 
 type Customer = Database['public']['Tables']['customers']['Row']
+type InvoiceRow = Database['public']['Tables']['invoices']['Row']
 
 export function NewInvoicePage() {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const fromId = params.get('from')
   const { tenant, emitter } = useTenant()
   const [customers, setCustomers] = useState<Customer[]>([])
   const [customerId, setCustomerId] = useState('')
   const [voucherType, setVoucherType] = useState(11)
   const [relatedId, setRelatedId] = useState('')
-  const [authorized, setAuthorized] = useState<Database['public']['Tables']['invoices']['Row'][]>([])
+  const [authorized, setAuthorized] = useState<InvoiceRow[]>([])
   const [items, setItems] = useState<InvoiceItemInput[]>([
     { description: '', quantity: 1, unitPrice: 0, ivaRateId: 5 },
   ])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fromLabel, setFromLabel] = useState<string | null>(null)
 
   const vouchers = useMemo(
     () => allowedVouchersForEmitter((emitter?.iva_condition as IvaConditionId) || 'monotributo'),
@@ -59,6 +65,43 @@ export function NewInvoicePage() {
   }, [tenant])
 
   useEffect(() => {
+    if (!fromId || !tenant) return
+    supabase
+      .from('invoices')
+      .select('*, invoice_items(*)')
+      .eq('id', fromId)
+      .eq('tenant_id', tenant.id)
+      .eq('status', 'authorized')
+      .single()
+      .then(({ data, error: err }) => {
+        if (err || !data) return
+        if (!isFacturaVoucher(data.voucher_type)) return
+        const nc = creditNoteCodeFor(data.voucher_type)
+        if (!nc) return
+        setVoucherType(nc)
+        setRelatedId(data.id)
+        if (data.customer_id) setCustomerId(data.customer_id)
+        setFromLabel(
+          `${voucherByCode(data.voucher_type)?.label ?? 'Factura'} ${formatVoucherNumber(data.punto_venta, data.number)}`,
+        )
+        const sourceItems = (data.invoice_items as Database['public']['Tables']['invoice_items']['Row'][] | null) ?? []
+        if (sourceItems.length) {
+          setItems(
+            sourceItems
+              .slice()
+              .sort((a, b) => a.sort_order - b.sort_order)
+              .map((it) => ({
+                description: it.description,
+                quantity: Number(it.quantity),
+                unitPrice: Number(it.unit_price),
+                ivaRateId: Number(it.iva_rate_id),
+              })),
+          )
+        }
+      })
+  }, [fromId, tenant])
+
+  useEffect(() => {
     if (!vouchers.some((v) => v.code === voucherType)) {
       setVoucherType(vouchers[0]?.code ?? 11)
     }
@@ -73,6 +116,10 @@ export function NewInvoicePage() {
     if (!tenant || !emitter) return
     if (!customerId) {
       setError('Elegí un cliente')
+      return
+    }
+    if (needsRelated && !relatedId) {
+      setError('Elegí el comprobante asociado')
       return
     }
     if (items.some((it) => !it.description.trim())) {
@@ -135,8 +182,14 @@ export function NewInvoicePage() {
   return (
     <form onSubmit={onSubmit} className="mx-auto max-w-3xl space-y-4">
       <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight">Nueva factura</h1>
-        <p className="text-sm text-muted">Completá y emití: se solicita CAE al instante.</p>
+        <h1 className="font-display text-2xl font-bold tracking-tight">
+          {fromLabel ? 'Nota de crédito' : 'Nueva factura'}
+        </h1>
+        <p className="text-sm text-muted">
+          {fromLabel
+            ? `Asociada a ${fromLabel}. Revisá ítems y emití para obtener CAE.`
+            : 'Completá y emití: se solicita CAE al instante.'}
+        </p>
       </div>
 
       <div className={panel('space-y-3.5 p-5')}>
@@ -178,14 +231,13 @@ export function NewInvoicePage() {
             <label className={fieldLabel()}>Comprobante asociado</label>
             <select className={fieldInput()} value={relatedId} onChange={(e) => setRelatedId(e.target.value)} required>
               <option value="">Elegir factura…</option>
-              {authorized.map((inv) => (
-                <option key={inv.id} value={inv.id}>
-                  {inv.number
-                    ? `${String(inv.punto_venta).padStart(4, '0')}-${String(inv.number).padStart(8, '0')}`
-                    : inv.id.slice(0, 8)}{' '}
-                  · {formatMoney(Number(inv.total_amount))}
-                </option>
-              ))}
+              {authorized
+                .filter((inv) => isFacturaVoucher(inv.voucher_type))
+                .map((inv) => (
+                  <option key={inv.id} value={inv.id}>
+                    {formatVoucherNumber(inv.punto_venta, inv.number)} · {formatMoney(Number(inv.total_amount))}
+                  </option>
+                ))}
             </select>
           </div>
         )}

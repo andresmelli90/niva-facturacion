@@ -1,9 +1,10 @@
 # Checklist homologación → producción (NivaFacturación)
 
-## 1. Supabase
+## 1. Supabase (base Niva unificada)
 
-1. Crear proyecto Supabase.
-2. Correr [`schema.sql`](schema.sql) en el SQL Editor.
+1. Usar el proyecto canónico compartido (`tyjyffdndinwrmzjtfvu`) — **no** crear otro.
+2. Aplicar migración `20261211130000_facturacion_on_shared_tenants.sql` (reutiliza `tenants` de Turnos).
+   Alternativa: correr [`schema.sql`](schema.sql) solo si esa migración ya no está aplicada.
 3. En Authentication → Providers, dejar Email habilitado.
 4. Deploy Edge Functions:
    ```bash

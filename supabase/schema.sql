@@ -1,20 +1,27 @@
--- NivaFacturación — schema inicial (correr en SQL Editor de Supabase)
+-- =====================================================================
+-- NivaFacturación — schema para base Niva unificada (opción 2)
+--
+-- NO crear public.tenants: se reutiliza el de Turnos.
+-- Correr en el proyecto canónico (tyjyffdndinwrmzjtfvu), idealmente vía:
+--   turnero-saas/supabase/migrations/20261211130000_facturacion_on_shared_tenants.sql
+-- =====================================================================
 
 create extension if not exists "pgcrypto";
 
--- Tenants
-create table if not exists public.tenants (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  business_name text not null,
-  afip_environment text not null default 'dev' check (afip_environment in ('dev', 'prod')),
-  subscription_plan text not null default 'trial',
-  subscription_status text not null default 'active',
-  created_at timestamptz not null default now(),
-  unique (user_id)
-);
+alter table public.tenants
+  add column if not exists afip_environment text not null default 'dev';
 
--- Emisor fiscal
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'tenants_afip_environment_check'
+  ) then
+    alter table public.tenants
+      add constraint tenants_afip_environment_check
+      check (afip_environment in ('dev', 'prod'));
+  end if;
+end $$;
+
 create table if not exists public.emitters (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null references public.tenants(id) on delete cascade,
@@ -30,7 +37,6 @@ create table if not exists public.emitters (
   unique (tenant_id)
 );
 
--- Credenciales AFIP (solo server-side vía service role / edge)
 create table if not exists public.afip_credentials (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null references public.tenants(id) on delete cascade,
@@ -92,14 +98,6 @@ create table if not exists public.invoice_items (
 create index if not exists invoices_tenant_created_idx on public.invoices (tenant_id, created_at desc);
 create index if not exists customers_tenant_idx on public.customers (tenant_id);
 
--- RLS
-alter table public.tenants enable row level security;
-alter table public.emitters enable row level security;
-alter table public.afip_credentials enable row level security;
-alter table public.customers enable row level security;
-alter table public.invoices enable row level security;
-alter table public.invoice_items enable row level security;
-
 create or replace function public.user_tenant_id()
 returns uuid
 language sql
@@ -107,38 +105,17 @@ stable
 security definer
 set search_path = public
 as $$
-  select id from public.tenants where user_id = auth.uid() limit 1;
+  select t.id
+  from public.tenants t
+  where t.user_id = auth.uid()
+  order by t.created_at asc
+  limit 1;
 $$;
 
-create policy tenants_own on public.tenants
-  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+alter table public.emitters enable row level security;
+alter table public.afip_credentials enable row level security;
+alter table public.customers enable row level security;
+alter table public.invoices enable row level security;
+alter table public.invoice_items enable row level security;
 
-create policy emitters_tenant on public.emitters
-  for all using (tenant_id = public.user_tenant_id())
-  with check (tenant_id = public.user_tenant_id());
-
--- Credenciales: el cliente no lee cert/key; solo edge con service role escribe/lee
-create policy credentials_tenant_select on public.afip_credentials
-  for select using (tenant_id = public.user_tenant_id());
-
-create policy credentials_tenant_upsert on public.afip_credentials
-  for insert with check (tenant_id = public.user_tenant_id());
-
-create policy credentials_tenant_update on public.afip_credentials
-  for update using (tenant_id = public.user_tenant_id());
-
-create policy customers_tenant on public.customers
-  for all using (tenant_id = public.user_tenant_id())
-  with check (tenant_id = public.user_tenant_id());
-
-create policy invoices_tenant on public.invoices
-  for all using (tenant_id = public.user_tenant_id())
-  with check (tenant_id = public.user_tenant_id());
-
-create policy invoice_items_tenant on public.invoice_items
-  for all using (
-    invoice_id in (select id from public.invoices where tenant_id = public.user_tenant_id())
-  )
-  with check (
-    invoice_id in (select id from public.invoices where tenant_id = public.user_tenant_id())
-  );
+-- Policies: ver migración 20261211130000 (usan is_tenant_member).

@@ -12,12 +12,17 @@ type Invoice = Database['public']['Tables']['invoices']['Row'] & {
 }
 
 export function InvoicesPage() {
-  const { tenant, needsOnboarding } = useTenant()
+  const { tenant } = useTenant()
   const [rows, setRows] = useState<Invoice[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (!tenant) return
+    if (!tenant) {
+      setRows([])
+      setLoading(false)
+      return
+    }
+    let cancelled = false
     setLoading(true)
     supabase
       .from('invoices')
@@ -25,22 +30,14 @@ export function InvoicesPage() {
       .eq('tenant_id', tenant.id)
       .order('created_at', { ascending: false })
       .then(({ data }) => {
+        if (cancelled) return
         setRows((data as Invoice[]) ?? [])
         setLoading(false)
       })
+    return () => {
+      cancelled = true
+    }
   }, [tenant])
-
-  if (needsOnboarding) {
-    return (
-      <div className={panel('p-6 text-center')}>
-        <h2 className="text-lg font-bold">Completá el emisor fiscal</h2>
-        <p className="mt-2 text-sm text-muted">Antes de emitir necesitamos CUIT, IVA y punto de venta.</p>
-        <Link to="/app/onboarding" className={btnPrimary('mt-4')}>
-          Configurar emisor
-        </Link>
-      </div>
-    )
-  }
 
   return (
     <div className="space-y-4">

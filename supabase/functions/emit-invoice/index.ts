@@ -36,7 +36,9 @@ Deno.serve(async (req) => {
       .from("tenants")
       .select("*")
       .eq("user_id", userData.user.id)
-      .single();
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
     if (!tenant) return json({ error: "no_tenant" }, 400);
 
     const { data: invoice, error: invErr } = await supabase
@@ -94,18 +96,24 @@ Deno.serve(async (req) => {
     }
 
     const gateway = createAfipGateway();
+    const docType = customer?.doc_type ?? 99;
+    // Condición IVA receptor ARCA: CF=5, mono=6, RI=1 (aprox. por doc/iva del cliente)
+    const condicionIvaReceptorId =
+      customer?.iva_condition === "ri" ? 1 : customer?.iva_condition === "monotributo" ? 6 : docType === 99 ? 5 : 5;
+
     const result = await gateway.createVoucher({
       taxId: emitter.cuit,
       environment: tenant.afip_environment === "prod" ? "prod" : "dev",
       puntoVenta: invoice.punto_venta,
       voucherType: invoice.voucher_type,
       concept: invoice.concept ?? 1,
-      docType: customer?.doc_type ?? 99,
+      docType,
       docNumber: customer?.doc_number ?? "0",
       net: Number(invoice.net_amount),
       iva: Number(invoice.iva_amount),
       total: Number(invoice.total_amount),
       ivaDetails,
+      condicionIvaReceptorId,
       related,
       certPem: creds?.cert_pem,
       keyPem: creds?.key_pem,
