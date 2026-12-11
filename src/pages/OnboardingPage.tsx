@@ -45,7 +45,7 @@ export function OnboardingPage() {
       if (eErr) throw eErr
 
       await supabase.from('afip_credentials').upsert(
-        { tenant_id: tenantId, use_sdk_sandbox: true },
+        { tenant_id: tenantId, use_sdk_sandbox: false },
         { onConflict: 'tenant_id' },
       )
 

@@ -53,7 +53,7 @@ export function LandingPage() {
             },
             {
               title: 'CAE oficial',
-              body: 'Autorización ante ARCA vía Afip SDK. Homologación primero, producción cuando estés listo.',
+              body: 'Autorización ante ARCA vía WSAA/WSFE directo. Homologación primero, producción cuando estés listo.',
             },
             {
               title: 'PDF para el cliente',

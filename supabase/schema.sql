@@ -42,7 +42,10 @@ create table if not exists public.afip_credentials (
   tenant_id uuid not null references public.tenants(id) on delete cascade,
   cert_pem text,
   key_pem text,
-  use_sdk_sandbox boolean not null default true,
+  use_sdk_sandbox boolean not null default false,
+  ta_token text,
+  ta_sign text,
+  ta_expires_at timestamptz,
   created_at timestamptz not null default now(),
   unique (tenant_id)
 );

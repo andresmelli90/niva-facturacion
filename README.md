@@ -1,7 +1,7 @@
 # NivaFacturación
 
 Facturación electrónica **A / B / C** (+ NC/ND) con CAE ante ARCA/AFIP.
-Marca **Niva®** · React 19 · Vite · Tailwind 4 · Supabase · Afip SDK.
+Marca **Niva®** · React 19 · Vite · Tailwind 4 · Supabase · WSAA/WSFE directo.
 
 ## Puesta en marcha
 
@@ -17,10 +17,12 @@ npm run dev
 ```bash
 supabase functions deploy emit-invoice
 supabase functions deploy afip-auth-setup
-# Secrets: AFIP_SDK_ACCESS_TOKEN, (opcional) AFIP_SDK_BASE_URL, APP_URL
+supabase functions deploy afip-health
+supabase functions deploy smoke-emit
+supabase functions deploy send-invoice-email
 ```
 
-Sin `AFIP_SDK_ACCESS_TOKEN`, `emit-invoice` responde en **modo mock** (CAE falso) para poder demos locales.
+Sin certificado ARCA (cert + key PEM) en Config, `emit-invoice` responde en **modo mock** (CAE falso) para demos locales.
 
 ## Homologación → prod
 

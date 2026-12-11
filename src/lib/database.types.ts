@@ -62,6 +62,9 @@ export type Database = {
           cert_pem: string | null
           key_pem: string | null
           use_sdk_sandbox: boolean
+          ta_token: string | null
+          ta_sign: string | null
+          ta_expires_at: string | null
           created_at: string
         }
         Insert: {
@@ -70,6 +73,9 @@ export type Database = {
           cert_pem?: string | null
           key_pem?: string | null
           use_sdk_sandbox?: boolean
+          ta_token?: string | null
+          ta_sign?: string | null
+          ta_expires_at?: string | null
           created_at?: string
         }
         Update: Partial<Database['public']['Tables']['afip_credentials']['Insert']>
