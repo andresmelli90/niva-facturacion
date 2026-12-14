@@ -1,7 +1,9 @@
 import { jsPDF } from 'jspdf'
+import QRCode from 'qrcode'
 import { APP_NAME, BRAND_FAMILY_MARK } from './brand'
 import { formatMoney, voucherByCode } from './afip/types'
 import { formatVoucherNumber } from './afip/creditNote'
+import { buildAfipQrUrl } from './afip/qr'
 
 export type InvoicePdfPayload = {
   voucherType: number
@@ -47,7 +49,25 @@ function docLabel(code?: number | null) {
   return 'Doc'
 }
 
-export function buildInvoicePdf(payload: InvoicePdfPayload): jsPDF {
+function resolveQrUrl(payload: InvoicePdfPayload): string | null {
+  if (payload.qrData?.startsWith('http')) return payload.qrData
+  if (payload.cae && payload.number && payload.emitter.cuit) {
+    return buildAfipQrUrl({
+      issuedAt: payload.issuedAt ?? new Date().toISOString(),
+      cuit: payload.emitter.cuit,
+      puntoVenta: payload.puntoVenta,
+      voucherType: payload.voucherType,
+      number: payload.number,
+      total: payload.totalAmount,
+      docType: payload.customer?.docType ?? 99,
+      docNumber: payload.customer?.docNumber ?? '0',
+      cae: payload.cae,
+    })
+  }
+  return null
+}
+
+export async function buildInvoicePdf(payload: InvoicePdfPayload): Promise<jsPDF> {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const voucher = voucherByCode(payload.voucherType)
   const numberLabel = formatVoucherNumber(payload.puntoVenta, payload.number)
@@ -113,7 +133,7 @@ export function buildInvoicePdf(payload: InvoicePdfPayload): jsPDF {
   doc.setFont('helvetica', 'normal')
 
   for (const item of payload.items) {
-    if (y > 250) {
+    if (y > 230) {
       doc.addPage()
       y = 20
     }
@@ -145,14 +165,33 @@ export function buildInvoicePdf(payload: InvoicePdfPayload): jsPDF {
     y += 5
     doc.setFont('helvetica', 'normal')
     doc.text(`Vto. CAE: ${payload.caeDue ?? '—'}`, 14, y)
-    y += 5
+    y += 6
   }
-  if (payload.qrData) {
-    doc.setFontSize(8)
-    const qrLines = doc.splitTextToSize(`QR/AFIP: ${payload.qrData}`, 180)
-    doc.text(qrLines, 14, y)
-    y += qrLines.length * 4 + 2
+
+  const qrUrl = resolveQrUrl(payload)
+  if (qrUrl && !payload.mock) {
+    try {
+      if (y > 240) {
+        doc.addPage()
+        y = 20
+      }
+      const dataUrl = await QRCode.toDataURL(qrUrl, { margin: 1, width: 320, errorCorrectionLevel: 'M' })
+      doc.addImage(dataUrl, 'PNG', 14, y, 36, 36)
+      doc.setFontSize(8)
+      doc.setFont('helvetica', 'normal')
+      doc.text('QR ARCA / AFIP', 54, y + 8)
+      doc.setTextColor(100)
+      const urlLines = doc.splitTextToSize(qrUrl, 130)
+      doc.text(urlLines.slice(0, 3), 54, y + 14)
+      doc.setTextColor(0)
+      y += 40
+    } catch {
+      doc.setFontSize(8)
+      doc.text('QR no disponible', 14, y)
+      y += 6
+    }
   }
+
   if (payload.notes) {
     doc.setFontSize(9)
     doc.text(`Notas: ${payload.notes}`, 14, y)
@@ -167,16 +206,16 @@ export function buildInvoicePdf(payload: InvoicePdfPayload): jsPDF {
   return doc
 }
 
-export function downloadInvoicePdf(payload: InvoicePdfPayload, filename?: string) {
-  const doc = buildInvoicePdf(payload)
+export async function downloadInvoicePdf(payload: InvoicePdfPayload, filename?: string) {
+  const doc = await buildInvoicePdf(payload)
   const name =
     filename ??
     `comprobante-${formatVoucherNumber(payload.puntoVenta, payload.number).replace('/', '-')}.pdf`
   doc.save(name)
 }
 
-export function invoicePdfBase64(payload: InvoicePdfPayload): string {
-  const doc = buildInvoicePdf(payload)
+export async function invoicePdfBase64(payload: InvoicePdfPayload): Promise<string> {
+  const doc = await buildInvoicePdf(payload)
   const dataUri = doc.output('datauristring')
   const marker = 'base64,'
   const idx = dataUri.indexOf(marker)

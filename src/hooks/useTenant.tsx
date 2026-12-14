@@ -41,7 +41,7 @@ type TenantContextValue = {
   emitter: Emitter | null
   error: string | null
   needsOnboarding: boolean
-  refresh: () => Promise<void>
+  refresh: (opts?: { quiet?: boolean }) => Promise<void>
 }
 
 const TenantContext = createContext<TenantContextValue | null>(null)
@@ -167,7 +167,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       emitter,
       error,
       needsOnboarding: Boolean(userId && (!tenant || !emitter)),
-      refresh: () => refresh({ quiet: false }),
+      refresh: (opts) => refresh({ quiet: opts?.quiet === true }),
     }),
     [loading, bootstrapped, userId, tenant, emitter, error, refresh],
   )

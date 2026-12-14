@@ -100,7 +100,7 @@ export function InvoiceDetailPage() {
         a.download = `comprobante-${formatVoucherNumber(invoice.punto_venta, invoice.number)}.pdf`
         a.click()
       } else {
-        downloadInvoicePdf(pdfPayload)
+        await downloadInvoicePdf(pdfPayload)
       }
       setMsg('PDF descargado')
     } finally {
@@ -115,7 +115,7 @@ export function InvoiceDetailPage() {
     setMsg(null)
     try {
       const { data: session } = await supabase.auth.getSession()
-      const pdfBase64 = invoicePdfBase64(pdfPayload)
+      const pdfBase64 = await invoicePdfBase64(pdfPayload)
       const res = await supabase.functions.invoke('send-invoice-email', {
         body: {
           invoiceId: invoice.id,
